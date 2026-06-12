@@ -6,6 +6,7 @@ export interface OllamaSearchSettings {
   debounceDelay: number;
   topN: number;
   minSimilarity: number;
+  searchMinSimilarity: number;
 }
 
 export const DEFAULT_SETTINGS: OllamaSearchSettings = {
@@ -13,6 +14,7 @@ export const DEFAULT_SETTINGS: OllamaSearchSettings = {
   debounceDelay: 5,
   topN: 10,
   minSimilarity: 0,
+  searchMinSimilarity: 0,
 };
 
 export class OllamaSearchSettingTab extends PluginSettingTab {
@@ -58,8 +60,8 @@ export class OllamaSearchSettingTab extends PluginSettingTab {
 
     let minSimSpan: HTMLSpanElement;
     new Setting(containerEl)
-      .setName("Minimum similarity threshold")
-      .setDesc("Notes with a cosine similarity score below this value are hidden (0 = show all).")
+      .setName("Similar notes — minimum similarity")
+      .setDesc("Notes below this score are hidden in the active-note panel (0 = show all).")
       .addSlider((slider) => {
         slider
           .setLimits(0, 1, 0.05)
@@ -73,6 +75,28 @@ export class OllamaSearchSettingTab extends PluginSettingTab {
           "afterend",
           createEl("span", {
             text: this.plugin.settings.minSimilarity.toFixed(2),
+            cls: "ollama-slider-value",
+          })
+        ) as HTMLSpanElement;
+      });
+
+    let searchMinSimSpan: HTMLSpanElement;
+    new Setting(containerEl)
+      .setName("Search — minimum similarity")
+      .setDesc("Results below this score are hidden in manual search (0 = show all).")
+      .addSlider((slider) => {
+        slider
+          .setLimits(0, 1, 0.05)
+          .setValue(this.plugin.settings.searchMinSimilarity)
+          .onChange(async (value) => {
+            this.plugin.settings.searchMinSimilarity = value;
+            searchMinSimSpan.textContent = value.toFixed(2);
+            await this.plugin.saveSettings();
+          });
+        searchMinSimSpan = slider.sliderEl.insertAdjacentElement(
+          "afterend",
+          createEl("span", {
+            text: this.plugin.settings.searchMinSimilarity.toFixed(2),
             cls: "ollama-slider-value",
           })
         ) as HTMLSpanElement;

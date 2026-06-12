@@ -135,7 +135,7 @@ export class OllamaSearchView extends ItemView {
     if (!query) return;
 
     const model = this.plugin.settings.ollamaModel;
-    const { topN, minSimilarity } = this.plugin.settings;
+    const { topN, searchMinSimilarity } = this.plugin.settings;
     this.setStatus("Embedding query…");
     this.resultsEl.empty();
 
@@ -153,7 +153,7 @@ export class OllamaSearchView extends ItemView {
       return;
     }
 
-    const results = search(queryVec, index, topN, { minSimilarity });
+    const results = search(queryVec, index, topN, { minSimilarity: searchMinSimilarity });
     this.setStatus("");
     this.renderResultsInto(this.resultsEl, results);
   }
