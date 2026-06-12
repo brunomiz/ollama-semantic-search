@@ -72,9 +72,22 @@ export interface SearchResult {
   score: number;
 }
 
-export function search(queryVec: number[], index: NoteIndex, topN: number): SearchResult[] {
+export interface SearchOptions {
+  minSimilarity?: number;
+  excludePath?: string;
+}
+
+export function search(
+  queryVec: number[],
+  index: NoteIndex,
+  topN: number,
+  options?: SearchOptions,
+): SearchResult[] {
+  const minScore = options?.minSimilarity ?? -Infinity;
   return Object.entries(index)
+    .filter(([path]) => path !== options?.excludePath)
     .map(([path, entry]) => ({ path, score: cosineSimilarity(queryVec, entry.vec) }))
+    .filter((r) => r.score >= minScore)
     .sort((a, b) => b.score - a.score)
     .slice(0, topN);
 }

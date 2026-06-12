@@ -36,7 +36,9 @@ Settings → Community Plugins → disable Restricted Mode → enable **Ollama S
 Settings → Ollama Semantic Search:
 
 - **Ollama embedding model** — model name as it appears in Ollama (default: `nomic-embed-text`)
-- **Auto-reindex delay** — seconds to wait after a file is created or modified before re-embedding it (slider 1–60s, default: 5s)
+- **Results to show** — maximum number of similar notes to display (1–50, default: 10)
+- **Minimum similarity threshold** — notes scoring below this cosine similarity value are hidden (slider 0.00–1.00, default: 0 = show all)
+- **Auto-reindex delay** — seconds to wait after a file is created or modified before re-embedding it (slider 1–60s, default: 5s; value shown inline)
 
 ### 4. Index your vault
 
@@ -44,7 +46,11 @@ Click the **search icon** in the ribbon to open the sidebar, then click **Reinde
 
 Reindexing is incremental — only notes modified since the last run are re-embedded.
 
-### 5. Search
+### 5. Active-note panel
+
+When you open or edit a note the sidebar automatically shows the most similar notes at the top, sorted by score. The active note itself is excluded from its own results. While editing, the panel refreshes after the configured auto-reindex delay.
+
+### 6. Search
 
 Type a query in the search field and press Enter or click **Search**. Results are ranked by cosine similarity. Click any result to open the note.
 
@@ -81,8 +87,8 @@ What it is not: it contains no UI rendering, no Ollama calls, and no index I/O.
 
 Extends `PluginSettingTab`. Responsibilities:
 
-- Defines the `OllamaSearchSettings` interface (`ollamaModel`, `debounceDelay`) and its defaults
-- Renders a text field for the Ollama model name and a slider for the auto-reindex delay (1–60s)
+- Defines the `OllamaSearchSettings` interface (`ollamaModel`, `debounceDelay`, `topN`, `minSimilarity`) and its defaults
+- Renders: text field for the Ollama model name; number input for `topN` (1–50); slider for `minSimilarity` (0.00–1.00); slider for auto-reindex delay (1–60s) — both sliders show their current value inline next to the control
 - Persists changes immediately via `plugin.saveSettings()`
 
 What it is not: it does not validate the model name against what Ollama has available — that failure surfaces naturally when the first embed call fails.
@@ -91,12 +97,13 @@ What it is not: it does not validate the model name against what Ollama has avai
 
 Extends `ItemView` (Obsidian's sidebar panel API). Responsibilities:
 
-- Builds and owns the DOM: search input row, reindex button, status line, results list
-- **Reindex All** — iterates all vault `.md` files, skips those whose `mtime` matches the cached entry, embeds the rest via `indexer.embed`, writes the updated index to `.ollama-index.json`
-- **Search** — embeds the query, runs `indexer.search` against the loaded index, renders clickable result rows
+- Builds and owns the DOM: active-note "Similar notes" panel (top), search input row, reindex button, status line, manual search results
+- **Active-note panel** — listens to `file-open` and (debounced) `editor-change` workspace events; uses the pre-computed index vector when available, falls back to a live `embed` call when the note is not yet indexed; filters results by `minSimilarity` and `topN` from settings, excludes the active note from its own results
+- **Reindex All** — iterates all vault `.md` files, skips those whose `mtime` matches the cached entry, embeds the rest via `indexer.embed`, writes the updated index
+- **Search** — embeds the query, runs `indexer.search` with `topN` and `minSimilarity` from settings, renders clickable result rows
 - Opens notes on click via `app.workspace.openLinkText`
 
-What it is not: it contains no similarity math, no Ollama HTTP logic, and no index I/O — all of those live in `indexer.ts`. It does not watch for vault changes; that responsibility belongs to `main.ts`.
+What it is not: it contains no similarity math, no Ollama HTTP logic, and no index I/O — all of those live in `indexer.ts`. It does not watch for vault file changes; that responsibility belongs to `main.ts`.
 
 ### `src/indexer.ts`
 

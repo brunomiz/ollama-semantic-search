@@ -43,6 +43,22 @@ describe("search", () => {
   it("returns empty array for empty index", () => {
     expect(search([1, 0, 0], {}, 5)).toHaveLength(0);
   });
+
+  it("filters out the excludePath entry", () => {
+    const results = search([1, 0, 0], index, 3, { excludePath: "notes/a.md" });
+    expect(results.map((r) => r.path)).not.toContain("notes/a.md");
+    expect(results).toHaveLength(2);
+  });
+
+  it("filters results below minSimilarity", () => {
+    const sparseIndex: NoteIndex = {
+      "high.md": { mtime: 1, vec: [1, 0, 0] },
+      "low.md": { mtime: 2, vec: [0, 1, 0] },
+    };
+    const results = search([1, 0, 0], sparseIndex, 5, { minSimilarity: 0.5 });
+    expect(results.map((r) => r.path)).toContain("high.md");
+    expect(results.map((r) => r.path)).not.toContain("low.md");
+  });
 });
 
 describe("loadIndex", () => {

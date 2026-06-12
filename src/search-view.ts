@@ -1,12 +1,14 @@
-import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, TFile, WorkspaceLeaf } from "obsidian";
 import type OllamaSearchPlugin from "./main";
-import { embed, search, loadIndex, saveIndex, INDEX_PATH, type NoteIndex } from "./indexer";
+import { embed, search, loadIndex, saveIndex, INDEX_PATH, type NoteIndex, type SearchResult } from "./indexer";
+import { createDebouncer } from "./auto-reindex";
 
 export const VIEW_TYPE = "ollama-search";
-const TOP_N = 10;
 
 export class OllamaSearchView extends ItemView {
   private plugin: OllamaSearchPlugin;
+  private activeSectionEl!: HTMLElement;
+  private activeResultsEl!: HTMLElement;
   private resultsEl!: HTMLElement;
   private statusEl!: HTMLElement;
   private searchInput!: HTMLInputElement;
@@ -22,6 +24,11 @@ export class OllamaSearchView extends ItemView {
 
   async onOpen(): Promise<void> {
     const container = this.contentEl.createDiv({ cls: "ollama-search-container" });
+
+    this.activeSectionEl = container.createDiv({ cls: "ollama-active-section" });
+    this.activeSectionEl.createEl("h6", { text: "Similar notes", cls: "ollama-active-header" });
+    this.activeResultsEl = this.activeSectionEl.createDiv({ cls: "ollama-results" });
+    container.createEl("hr");
 
     const inputRow = container.createDiv({ cls: "ollama-search-input-row" });
     this.searchInput = inputRow.createEl("input", {
@@ -44,9 +51,53 @@ export class OllamaSearchView extends ItemView {
       if (e.key === "Enter") this.runSearch();
     });
     reindexBtn.addEventListener("click", () => this.reindexAll());
+
+    const editorDebounce = createDebouncer(
+      this.plugin.settings.debounceDelay * 1000,
+      (file: TFile) => this.showSimilarToActive(file),
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => this.showSimilarToActive(file ?? null)),
+    );
+    this.registerEvent(
+      this.app.workspace.on("editor-change", (_editor, info) => {
+        if (info.file instanceof TFile) editorDebounce(info.file);
+      }),
+    );
+
+    const active = this.app.workspace.getActiveFile();
+    if (active) this.showSimilarToActive(active);
   }
 
   async onClose(): Promise<void> {}
+
+  private async showSimilarToActive(file: TFile | null): Promise<void> {
+    this.activeResultsEl.empty();
+    if (file === null || file.extension !== "md") {
+      this.activeSectionEl.style.display = "none";
+      return;
+    }
+    this.activeSectionEl.style.display = "";
+
+    const model = this.plugin.settings.ollamaModel;
+    const { topN, minSimilarity } = this.plugin.settings;
+
+    let vec: number[];
+    try {
+      const index = await loadIndex(this.app.vault.adapter);
+      if (index[file.path]) {
+        vec = index[file.path].vec;
+      } else {
+        const text = await this.app.vault.cachedRead(file);
+        vec = await embed(text, model);
+      }
+      const results = search(vec, index, topN, { excludePath: file.path, minSimilarity });
+      this.renderResultsInto(this.activeResultsEl, results);
+    } catch (err) {
+      this.activeResultsEl.createDiv({ text: `Error: ${err}`, cls: "ollama-status" });
+    }
+  }
 
   private async reindexAll(): Promise<void> {
     const model = this.plugin.settings.ollamaModel;
@@ -84,6 +135,7 @@ export class OllamaSearchView extends ItemView {
     if (!query) return;
 
     const model = this.plugin.settings.ollamaModel;
+    const { topN, minSimilarity } = this.plugin.settings;
     this.setStatus("Embedding query…");
     this.resultsEl.empty();
 
@@ -101,20 +153,20 @@ export class OllamaSearchView extends ItemView {
       return;
     }
 
-    const results = search(queryVec, index, TOP_N);
+    const results = search(queryVec, index, topN, { minSimilarity });
     this.setStatus("");
-    this.renderResults(results);
+    this.renderResultsInto(this.resultsEl, results);
   }
 
-  private renderResults(results: { path: string; score: number }[]): void {
-    this.resultsEl.empty();
+  private renderResultsInto(container: HTMLElement, results: SearchResult[]): void {
+    container.empty();
     if (results.length === 0) {
-      this.setStatus("No results found.");
+      container.createDiv({ text: "No results.", cls: "ollama-status" });
       return;
     }
 
     for (const result of results) {
-      const item = this.resultsEl.createDiv({ cls: "ollama-result-item" });
+      const item = container.createDiv({ cls: "ollama-result-item" });
       item.createSpan({ cls: "ollama-result-score", text: result.score.toFixed(3) });
 
       const parts = result.path.split("/");

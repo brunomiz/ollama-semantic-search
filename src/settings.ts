@@ -4,11 +4,15 @@ import type OllamaSearchPlugin from "./main";
 export interface OllamaSearchSettings {
   ollamaModel: string;
   debounceDelay: number;
+  topN: number;
+  minSimilarity: number;
 }
 
 export const DEFAULT_SETTINGS: OllamaSearchSettings = {
   ollamaModel: "nomic-embed-text",
   debounceDelay: 5,
+  topN: 10,
+  minSimilarity: 0,
 };
 
 export class OllamaSearchSettingTab extends PluginSettingTab {
@@ -37,17 +41,63 @@ export class OllamaSearchSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Results to show")
+      .setDesc("Maximum number of similar notes to display in both the active-note panel and manual search.")
+      .addText((text) =>
+        text
+          .setPlaceholder("10")
+          .setValue(String(this.plugin.settings.topN))
+          .onChange(async (value) => {
+            const n = parseInt(value, 10);
+            if (!isNaN(n) && n >= 1 && n <= 50) {
+              this.plugin.settings.topN = n;
+              await this.plugin.saveSettings();
+            }
+          })
+      );
+
+    let minSimSpan: HTMLSpanElement;
+    new Setting(containerEl)
+      .setName("Minimum similarity threshold")
+      .setDesc("Notes with a cosine similarity score below this value are hidden (0 = show all).")
+      .addSlider((slider) => {
+        slider
+          .setLimits(0, 1, 0.05)
+          .setValue(this.plugin.settings.minSimilarity)
+          .onChange(async (value) => {
+            this.plugin.settings.minSimilarity = value;
+            minSimSpan.textContent = value.toFixed(2);
+            await this.plugin.saveSettings();
+          });
+        minSimSpan = slider.sliderEl.insertAdjacentElement(
+          "afterend",
+          createEl("span", {
+            text: this.plugin.settings.minSimilarity.toFixed(2),
+            cls: "ollama-slider-value",
+          })
+        ) as HTMLSpanElement;
+      });
+
+    let debounceSpan: HTMLSpanElement;
+    new Setting(containerEl)
       .setName("Auto-reindex delay (seconds)")
       .setDesc("How long to wait after a file is created or modified before re-embedding it.")
-      .addSlider((slider) =>
+      .addSlider((slider) => {
         slider
           .setLimits(1, 60, 1)
           .setValue(this.plugin.settings.debounceDelay)
-          .setDynamicTooltip()
           .onChange(async (value) => {
             this.plugin.settings.debounceDelay = value;
+            debounceSpan.textContent = String(value);
             await this.plugin.saveSettings();
+          });
+        debounceSpan = slider.sliderEl.insertAdjacentElement(
+          "afterend",
+          createEl("span", {
+            text: String(this.plugin.settings.debounceDelay),
+            cls: "ollama-slider-value",
           })
-      );
+        ) as HTMLSpanElement;
+      });
   }
 }
