@@ -1,9 +1,8 @@
 import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import type OllamaSearchPlugin from "./main";
-import { embed, search, type NoteIndex } from "./indexer";
+import { embed, search, loadIndex, saveIndex, INDEX_PATH, type NoteIndex } from "./indexer";
 
 export const VIEW_TYPE = "ollama-search";
-const INDEX_PATH = ".ollama-index.json";
 const TOP_N = 10;
 
 export class OllamaSearchView extends ItemView {
@@ -49,23 +48,10 @@ export class OllamaSearchView extends ItemView {
 
   async onClose(): Promise<void> {}
 
-  private async loadIndex(): Promise<NoteIndex> {
-    try {
-      const raw = await this.app.vault.adapter.read(INDEX_PATH);
-      return JSON.parse(raw) as NoteIndex;
-    } catch {
-      return {};
-    }
-  }
-
-  private async saveIndex(index: NoteIndex): Promise<void> {
-    await this.app.vault.adapter.write(INDEX_PATH, JSON.stringify(index));
-  }
-
   private async reindexAll(): Promise<void> {
     const model = this.plugin.settings.ollamaModel;
     const files = this.app.vault.getMarkdownFiles();
-    const index = await this.loadIndex();
+    const index = await loadIndex(this.app.vault.adapter);
     let updated = 0;
 
     for (let i = 0; i < files.length; i++) {
@@ -84,7 +70,7 @@ export class OllamaSearchView extends ItemView {
       }
     }
 
-    await this.saveIndex(index);
+    await saveIndex(this.app.vault.adapter, index);
     this.setStatus(
       updated === 0
         ? `Index up to date (${files.length} notes).`
@@ -109,7 +95,7 @@ export class OllamaSearchView extends ItemView {
       return;
     }
 
-    const index = await this.loadIndex();
+    const index = await loadIndex(this.app.vault.adapter);
     if (Object.keys(index).length === 0) {
       this.setStatus("Index is empty. Click Reindex All first.");
       return;

@@ -3,10 +3,12 @@ import type OllamaSearchPlugin from "./main";
 
 export interface OllamaSearchSettings {
   ollamaModel: string;
+  debounceDelay: number;
 }
 
 export const DEFAULT_SETTINGS: OllamaSearchSettings = {
   ollamaModel: "nomic-embed-text",
+  debounceDelay: 5,
 };
 
 export class OllamaSearchSettingTab extends PluginSettingTab {
@@ -30,6 +32,20 @@ export class OllamaSearchSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.ollamaModel)
           .onChange(async (value) => {
             this.plugin.settings.ollamaModel = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-reindex delay (seconds)")
+      .setDesc("How long to wait after a file is created or modified before re-embedding it.")
+      .addSlider((slider) =>
+        slider
+          .setLimits(1, 60, 1)
+          .setValue(this.plugin.settings.debounceDelay)
+          .setDynamicTooltip()
+          .onChange(async (value) => {
+            this.plugin.settings.debounceDelay = value;
             await this.plugin.saveSettings();
           })
       );

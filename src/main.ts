@@ -1,12 +1,23 @@
-import { Plugin } from "obsidian";
+import { Plugin, TAbstractFile, TFile } from "obsidian";
 import { OllamaSearchView, VIEW_TYPE } from "./search-view";
 import { OllamaSearchSettingTab, DEFAULT_SETTINGS, type OllamaSearchSettings } from "./settings";
+import { indexSingleFile } from "./indexer";
+import { createDebouncer } from "./auto-reindex";
 
 export default class OllamaSearchPlugin extends Plugin {
   settings!: OllamaSearchSettings;
+  private scheduleReindex!: (file: TAbstractFile) => void;
 
   async onload(): Promise<void> {
     await this.loadSettings();
+
+    this.scheduleReindex = createDebouncer(
+      this.settings.debounceDelay * 1000,
+      (file: TAbstractFile) => {
+        if (!(file instanceof TFile) || file.extension !== "md") return;
+        indexSingleFile(file, this.settings.ollamaModel, this.app.vault).catch(console.error);
+      },
+    );
 
     this.registerView(VIEW_TYPE, (leaf) => new OllamaSearchView(leaf, this));
 
@@ -19,6 +30,9 @@ export default class OllamaSearchPlugin extends Plugin {
     });
 
     this.addSettingTab(new OllamaSearchSettingTab(this.app, this));
+
+    this.registerEvent(this.app.vault.on("create", (file) => this.scheduleReindex(file)));
+    this.registerEvent(this.app.vault.on("modify", (file) => this.scheduleReindex(file)));
   }
 
   onunload(): void {
