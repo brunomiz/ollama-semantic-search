@@ -1,0 +1,9 @@
+{
+  "id": "ollama-semantic-search",
+  "name": "Ollama Semantic Search",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "Semantic search over your vault using a local Ollama embedding model.",
+  "author": "Bruno Morais",
+  "isDesktopOnly": true
+}

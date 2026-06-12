@@ -1,0 +1,73 @@
+.ollama-search-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  height: 100%;
+}
+
+.ollama-search-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ollama-search-input-row input {
+  flex: 1;
+}
+
+.ollama-reindex-btn {
+  width: 100%;
+}
+
+.ollama-results {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ollama-result-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  background: var(--background-secondary);
+}
+
+.ollama-result-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+.ollama-result-score {
+  font-size: 0.75em;
+  color: var(--text-muted);
+  min-width: 38px;
+  font-family: var(--font-monospace);
+}
+
+.ollama-result-title {
+  flex: 1;
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ollama-result-path {
+  font-size: 0.7em;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.ollama-status {
+  font-size: 0.8em;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 12px 0;
+}

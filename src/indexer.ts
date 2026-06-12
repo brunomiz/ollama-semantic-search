@@ -1,0 +1,42 @@
+const OLLAMA_BASE = "http://localhost:11434";
+
+export interface NoteEntry {
+  mtime: number;
+  vec: number[];
+}
+
+export type NoteIndex = Record<string, NoteEntry>;
+
+export async function embed(text: string, model: string): Promise<number[]> {
+  const res = await fetch(`${OLLAMA_BASE}/api/embeddings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, prompt: text }),
+  });
+  if (!res.ok) throw new Error(`Ollama error ${res.status}: ${await res.text()}`);
+  const data = await res.json() as { embedding: number[] };
+  return data.embedding;
+}
+
+export function cosineSimilarity(a: number[], b: number[]): number {
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom === 0 ? 0 : dot / denom;
+}
+
+export interface SearchResult {
+  path: string;
+  score: number;
+}
+
+export function search(queryVec: number[], index: NoteIndex, topN: number): SearchResult[] {
+  return Object.entries(index)
+    .map(([path, entry]) => ({ path, score: cosineSimilarity(queryVec, entry.vec) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topN);
+}
