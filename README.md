@@ -31,9 +31,12 @@ npm run build
 
 Settings → Community Plugins → disable Restricted Mode → enable **Ollama Semantic Search**.
 
-### 3. Configure the model
+### 3. Configure the plugin
 
-Settings → Ollama Semantic Search → set the model name to whatever you pulled (default: `nomic-embed-text`).
+Settings → Ollama Semantic Search:
+
+- **Ollama embedding model** — model name as it appears in Ollama (default: `nomic-embed-text`)
+- **Auto-reindex delay** — seconds to wait after a file is created or modified before re-embedding it (slider 1–60s, default: 5s)
 
 ### 4. Index your vault
 
@@ -51,13 +54,16 @@ Type a query in the search field and press Enter or click **Search**. Results ar
 
 ```
 src/
-├── main.ts          Plugin entrypoint — wires everything together
-├── settings.ts      Settings tab — persists user configuration
-├── search-view.ts   Sidebar UI — search input, reindex button, results list
-└── indexer.ts       Core logic — Ollama calls, cosine similarity, search
+├── main.ts            Plugin entrypoint — wires everything together
+├── settings.ts        Settings tab — persists user configuration
+├── search-view.ts     Sidebar UI — search input, reindex button, results list
+├── indexer.ts         Core logic — Ollama calls, index I/O, cosine similarity, search
+├── auto-reindex.ts    Debounce helper — pure, framework-free
+├── indexer.test.ts    Tests for indexer functions
+└── auto-reindex.test.ts  Tests for debounce behaviour
 ```
 
-The plugin deliberately separates pure logic (`indexer.ts`) from Obsidian lifecycle (`main.ts`) and UI (`search-view.ts`). `indexer.ts` has no Obsidian imports and could be tested or reused outside Obsidian.
+The plugin deliberately separates pure logic (`indexer.ts`, `auto-reindex.ts`) from Obsidian lifecycle (`main.ts`) and UI (`search-view.ts`). The pure modules have no Obsidian imports and are fully unit-tested.
 
 ### `src/main.ts`
 
@@ -66,6 +72,7 @@ Extends Obsidian's `Plugin` class. Responsibilities:
 - Registers the `OllamaSearchView` view type with the workspace
 - Adds the ribbon icon and the `open` command as alternative entry points
 - Registers the settings tab
+- Registers vault `create` and `modify` event listeners for auto-reindexing
 - Owns `loadSettings` / `saveSettings` (thin wrappers over `loadData` / `saveData`)
 
 What it is not: it contains no UI rendering, no Ollama calls, and no index I/O.
@@ -74,8 +81,8 @@ What it is not: it contains no UI rendering, no Ollama calls, and no index I/O.
 
 Extends `PluginSettingTab`. Responsibilities:
 
-- Defines the `OllamaSearchSettings` interface and its defaults
-- Renders a single text field for the Ollama model name
+- Defines the `OllamaSearchSettings` interface (`ollamaModel`, `debounceDelay`) and its defaults
+- Renders a text field for the Ollama model name and a slider for the auto-reindex delay (1–60s)
 - Persists changes immediately via `plugin.saveSettings()`
 
 What it is not: it does not validate the model name against what Ollama has available — that failure surfaces naturally when the first embed call fails.
@@ -89,17 +96,27 @@ Extends `ItemView` (Obsidian's sidebar panel API). Responsibilities:
 - **Search** — embeds the query, runs `indexer.search` against the loaded index, renders clickable result rows
 - Opens notes on click via `app.workspace.openLinkText`
 
-What it is not: it contains no similarity math and no Ollama HTTP logic — those live in `indexer.ts`. It also does not watch for vault changes; the index is only updated on an explicit Reindex All.
+What it is not: it contains no similarity math, no Ollama HTTP logic, and no index I/O — all of those live in `indexer.ts`. It does not watch for vault changes; that responsibility belongs to `main.ts`.
 
 ### `src/indexer.ts`
 
-Pure TypeScript with no Obsidian or Node.js dependencies. Responsibilities:
+Pure TypeScript — the only dependency is the `obsidian` type for `TFile`. Responsibilities:
 
 - `embed(text, model)` — POSTs to `http://localhost:11434/api/embeddings` and returns the float array
 - `cosineSimilarity(a, b)` — computes dot product over L2 norms
 - `search(queryVec, index, topN)` — scores every entry in the index and returns the top N sorted by descending similarity
+- `loadIndex(adapter)` / `saveIndex(adapter, index)` — read and write `.ollama-index.json` via the vault adapter
+- `indexSingleFile(file, model, vault, embedFn?)` — loads the index, embeds a single file, and writes back; `embedFn` is injectable for testing
 
-What it is not: it has no file I/O, no caching, and no knowledge of Obsidian's vault or workspace. Index persistence is handled by the view.
+What it is not: it contains no UI, no event listeners, and no Obsidian workspace access. The `embedFn` parameter defaults to `embed` but is injectable so tests can run without a real Ollama server.
+
+### `src/auto-reindex.ts`
+
+A single pure function with no dependencies. Responsibilities:
+
+- `createDebouncer(delayMs, fn)` — returns a debounced wrapper that resets the timer on every call and only invokes `fn` once the delay has elapsed without a new call
+
+What it is not: it has no knowledge of Obsidian, files, or the index. It is a general-purpose debounce utility extracted specifically to be unit-testable with fake timers.
 
 ---
 
@@ -123,8 +140,12 @@ You can add it to your vault's `.gitignore` (or equivalent) if you do not want t
 ## Development
 
 ```sh
-npm run dev   # watch mode, rebuilds on save
-npm run build # type-check + production build
+npm run dev        # watch mode, rebuilds on save
+npm run build      # type-check + production build
+npm test           # run test suite once
+npm run test:watch # run tests in watch mode
 ```
 
 The build output is `main.js` at the plugin root (gitignored). Obsidian loads it directly.
+
+Tests live alongside source files (`*.test.ts`) and are excluded from the production `tsconfig.json`. The test suite uses [Vitest](https://vitest.dev) with a minimal hand-written mock for the `obsidian` module (`__mocks__/obsidian.ts`).
