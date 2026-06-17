@@ -9,10 +9,69 @@ export interface VaultAdapter {
   write(path: string, content: string): Promise<void>;
 }
 
+export const CHUNK_SIZE = 3000;
+export const CHUNK_OVERLAP = 300;
+
+export function chunkText(text: string, chunkSize = CHUNK_SIZE, overlap = CHUNK_OVERLAP): string[] {
+  if (text.length <= chunkSize) return [text];
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + chunkSize, text.length);
+    if (end < text.length) {
+      // boundary must be beyond start+overlap so next start still advances forward
+      const minEnd = start + overlap + 1;
+      const paraBreak = text.lastIndexOf("\n\n", end);
+      if (paraBreak >= minEnd) {
+        end = paraBreak;
+      } else {
+        const sentBreak = text.lastIndexOf(". ", end);
+        if (sentBreak + 2 >= minEnd) {
+          end = sentBreak + 2;
+        } else {
+          const wordBreak = text.lastIndexOf(" ", end);
+          if (wordBreak + 1 >= minEnd) end = wordBreak + 1;
+        }
+      }
+    }
+    const chunk = text.slice(start, end).trim();
+    if (chunk.length > 0) chunks.push(chunk);
+    if (end >= text.length) break;
+    start = end - overlap;
+  }
+  return chunks;
+}
+
+export function averageVectors(vecs: number[][]): number[] {
+  const dim = vecs[0].length;
+  const sum = new Array<number>(dim).fill(0);
+  for (const v of vecs) {
+    for (let i = 0; i < dim; i++) sum[i] += v[i];
+  }
+  return sum.map((s) => s / vecs.length);
+}
+
+export interface NoteEntry {
+  mtime: number;
+  vecs: number[][];
+}
+
+export type NoteIndex = Record<string, NoteEntry>;
+
 export async function loadIndex(adapter: VaultAdapter): Promise<NoteIndex> {
   try {
     const raw = await adapter.read(INDEX_PATH);
-    return JSON.parse(raw) as NoteIndex;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const index: NoteIndex = {};
+    for (const [path, entry] of Object.entries(parsed)) {
+      const e = entry as Record<string, unknown>;
+      if (Array.isArray(e.vecs)) {
+        index[path] = { mtime: e.mtime as number, vecs: e.vecs as number[][] };
+      } else if (Array.isArray(e.vec)) {
+        index[path] = { mtime: e.mtime as number, vecs: [e.vec as number[]] };
+      }
+    }
+    return index;
   } catch {
     return {};
   }
@@ -33,17 +92,11 @@ export async function indexSingleFile(
   if (file.extension !== "md") return;
   const index = await loadIndex(vault.adapter);
   const text = await vault.cachedRead(file);
-  const vec = await embedFn(text, model);
-  index[file.path] = { mtime: file.stat.mtime, vec };
+  const chunks = chunkText(text);
+  const vecs = await Promise.all(chunks.map((chunk) => embedFn(chunk, model)));
+  index[file.path] = { mtime: file.stat.mtime, vecs };
   await saveIndex(vault.adapter, index);
 }
-
-export interface NoteEntry {
-  mtime: number;
-  vec: number[];
-}
-
-export type NoteIndex = Record<string, NoteEntry>;
 
 export async function embed(text: string, model: string): Promise<number[]> {
   const res = await fetch(`${OLLAMA_BASE}/api/embeddings`, {
@@ -86,7 +139,10 @@ export function search(
   const minScore = options?.minSimilarity ?? -Infinity;
   return Object.entries(index)
     .filter(([path]) => path !== options?.excludePath)
-    .map(([path, entry]) => ({ path, score: cosineSimilarity(queryVec, entry.vec) }))
+    .map(([path, entry]) => ({
+      path,
+      score: Math.max(...entry.vecs.map((v) => cosineSimilarity(queryVec, v))),
+    }))
     .filter((r) => r.score >= minScore)
     .sort((a, b) => b.score - a.score)
     .slice(0, topN);

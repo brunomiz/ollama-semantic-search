@@ -1,6 +1,6 @@
 import { ItemView, Notice, TFile, WorkspaceLeaf } from "obsidian";
 import type OllamaSearchPlugin from "./main";
-import { embed, search, loadIndex, saveIndex, INDEX_PATH, type NoteIndex, type SearchResult } from "./indexer";
+import { embed, search, loadIndex, saveIndex, averageVectors, chunkText, INDEX_PATH, type NoteIndex, type SearchResult } from "./indexer";
 import { createDebouncer } from "./auto-reindex";
 
 export const VIEW_TYPE = "ollama-search";
@@ -87,7 +87,7 @@ export class OllamaSearchView extends ItemView {
     try {
       const index = await loadIndex(this.app.vault.adapter);
       if (index[file.path]) {
-        vec = index[file.path].vec;
+        vec = averageVectors(index[file.path].vecs);
       } else {
         const text = await this.app.vault.cachedRead(file);
         vec = await embed(text, model);
@@ -113,8 +113,9 @@ export class OllamaSearchView extends ItemView {
       this.setStatus(`Indexing ${i + 1}/${files.length}: ${file.basename}`);
       try {
         const text = await this.app.vault.cachedRead(file);
-        const vec = await embed(text, model);
-        index[file.path] = { mtime: file.stat.mtime, vec };
+        const chunks = chunkText(text);
+        const vecs = await Promise.all(chunks.map((chunk) => embed(chunk, model)));
+        index[file.path] = { mtime: file.stat.mtime, vecs };
         updated++;
       } catch (err) {
         new Notice(`Failed to embed ${file.path}: ${err}`);
